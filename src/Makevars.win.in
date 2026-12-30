@@ -25,6 +25,8 @@ DOCUMENT = rust/document.exe
 # that link. The $(STATLIB) recipe copies them into $(LIBDIR), which PKG_LIBS
 # already searches. It reads the directories one per line, so a path with a
 # space (`C:\Users\First Last\...`) stays one directory.
+# Cargo keeps the output of a build script in `build/<crate>-<hash>/output` up
+# to 1.99 and in `build/<crate>/<hash>/run/stdout` since 1.100: both are read.
 NATIVE_LIBS = $(TARGET_DIR)/native-libs.txt
 PKG_LIBS = -L$(LIBDIR) -lrattlerthis -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll $(shell cat $(NATIVE_LIBS) 2>/dev/null)
 
@@ -70,7 +72,7 @@ $(STATLIB):
 	build_status=$$?; \
 	cat "$(TARGET_DIR)/cargo-build.stderr" 1>&2; \
 	grep 'native-static-libs:' "$(TARGET_DIR)/cargo-build.stderr" | tail -n1 | sed 's/.*native-static-libs: *//' > $(NATIVE_LIBS); \
-	cat $(LIBDIR)/build/*/output 2>/dev/null | grep '^cargo:rustc-link-search=' | sed -e 's/^cargo:rustc-link-search=//' -e 's/^[a-z]*=//' -e 's|\\|/|g' | while IFS= read -r dir; do \
+	cat $(LIBDIR)/build/*/output $(LIBDIR)/build/*/*/run/stdout 2>/dev/null | grep '^cargo::*rustc-link-search=' | sed -e 's/^cargo::*rustc-link-search=//' -e 's/^[a-z]*=//' -e 's|\\|/|g' | while IFS= read -r dir; do \
 		case "$$dir" in \
 			*/vendor/*|*/registry/src/*) cp -f "$$dir"/*.a "$(LIBDIR)/" 2>/dev/null || true ;; \
 		esac; \

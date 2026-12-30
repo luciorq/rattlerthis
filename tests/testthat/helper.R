@@ -335,6 +335,25 @@ condathis_polyglot_channel <- function() {
   return(normalizePath(channel_dir, winslash = "/", mustWork = TRUE))
 }
 
+# The `polyglot` package of condathis's shipped channel, as its entry in
+# `noarch/repodata.json`. Tests read its version and build from here, so a
+# new build of the package in condathis needs no test changes.
+condathis_polyglot_package <- function() {
+  repodata <- jsonlite::read_json(fs::path(
+    condathis_polyglot_channel(),
+    "noarch",
+    "repodata.json"
+  ))
+  entries <- repodata[["packages.conda"]]
+  is_polyglot <- vapply(
+    entries,
+    function(entry) identical(entry[["name"]], "polyglot"),
+    logical(1L)
+  )
+  stopifnot(identical(sum(is_polyglot), 1L))
+  return(entries[is_polyglot][[1L]])
+}
+
 # The first line `polyglot` prints on this platform.
 polyglot_first_line <- function() {
   if (isTRUE(is_windows())) {

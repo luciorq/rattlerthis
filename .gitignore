@@ -62,3 +62,5 @@ docs
 
 # pixi environments
 .pixi/
+# Pinned vendoring tool environments and builds (tools/vendor/pixi.toml).
+tools/vendor/.pixi/

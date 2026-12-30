@@ -117,6 +117,14 @@ rattler_run_pip_step <- function(step, prefix, strategy, call) {
   }
   base_env <- rattler_pip_base_env(tmp_dir)
   activation_env <- rattler_activation(prefix, base_env, use_cache = FALSE)
+  # As libmamba's activation and `rattler_resolve_run_in_prefix()` name the
+  # environment. condathis's `base_env` has `CONDA_DEFAULT_ENV` set but
+  # empty, and uv (0.13) takes a conda prefix with an empty
+  # `CONDA_DEFAULT_ENV` for a base environment: `uv pip install` then stops
+  # with "No virtual environment found".
+  env_label <- rattler_dir_env_name(prefix, activation_env)
+  activation_env[["CONDA_DEFAULT_ENV"]] <- env_label
+  activation_env[["CONDA_PROMPT_MODIFIER"]] <- paste0("(", env_label, ") ")
   child_env <- rattler_apply_env(base_env, activation_env)
   if (isTRUE(is_windows())) {
     child_env <- rattler_apply_env(

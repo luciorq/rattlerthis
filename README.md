@@ -5,7 +5,7 @@
 
 `rattlerthis` is the `"rattler"` backend of
 [`condathis`](https://github.com/luciorq/condathis). It solves, installs
-and activates 'Conda' environments inside the R process, through the Rust
+and activates Conda environments inside the R process, through the Rust
 library [`rattler`](https://github.com/conda/rattler) (the engine behind
 `pixi`), bound to R with [`rextendr`](https://extendr.rs/rextendr/). There
 is no package manager binary to download.
@@ -30,13 +30,26 @@ Building from source needs a Rust toolchain, `rustc` >= 1.88.0 and `cargo`
   (`rustup target add aarch64-pc-windows-gnullvm`);
 - macOS: the Xcode command line tools.
 
+Install it from [R-universe](https://luciorq.r-universe.dev/rattlerthis),
+which has binary packages for Windows and macOS:
+
+```r
+install.packages(
+  "rattlerthis",
+  repos = c("https://luciorq.r-universe.dev", getOption("repos"))
+)
+```
+
+Or build it from GitHub with `pak`:
+
 ```r
 # install.packages("pak")
 pak::pak("luciorq/rattlerthis")
 ```
 
-This also installs the `condathis` version that `rattlerthis` needs. The
-build downloads the Rust crates it needs from crates.io and GitHub.
+Either way, this also installs the `condathis` version that `rattlerthis`
+needs. A build from source downloads the Rust crates it needs from
+crates.io and GitHub.
 
 WebAssembly (webR) is not supported: rattler cannot be built for it, and
 webR cannot run the commands of an environment. There, `rattlerthis`
@@ -49,17 +62,18 @@ error of class `rattlerthis_rust_unavailable` (also
 ```r
 library(condathis)
 
-create_env("ripgrep", env_name = "rg", method = "rattler")
-run("rg", "--version", env_name = "rg")
+create_env("ripgrep", env_name = "ripgrep-env", method = "rattler")
+run("rg", "--version", env_name = "ripgrep-env")
 list_envs(method = "rattler")
-remove_env("rg", method = "rattler")
+remove_env(env_name = "ripgrep-env", method = "rattler")
 ```
 
-`condathis` loads `rattlerthis` when `method = "rattler"` is used, and when
+`condathis` loads `rattlerthis` when `method = "rattler"` is used, when
 rattler environments exist, so `method = "auto"` finds them without loading
-anything by hand.
+anything by hand, and, for a new environment, when the option
+`condathis.backend_priority` lists `"rattler"`.
 
-The environments and rattler's caches live in
+The environments (in `envs`) and rattler's caches live in
 `condathis::backend_root_dir("rattler")`, the `rattler` directory inside
 `condathis`'s data directory. `condathis::with_sandbox_dir()` moves it with
 the rest of `condathis`'s directories, and `condathis::clean_cache()`
@@ -112,7 +126,7 @@ and that test step on Linux, macOS, Windows x64 and Windows on ARM64.
 
 The vendored Rust crates, `src/rust/vendor.tar.xz` (written by
 `just update-vendor`), are not in git. A build without them downloads
-the crates from crates.io, as CI and r-universe do; with them, the build
+the crates from crates.io, as CI and R-universe do; with them, the build
 is offline. The tarball is made only before a CRAN submission and for
 major releases, and each one is to be archived on Zenodo. `PLAN.md`
 ("Releasing the vendored tarball") has the policy and the checksum

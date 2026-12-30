@@ -137,6 +137,13 @@ test_that("an activation runs once per environment until the environment changes
   expect_identical(acache_values("run_bin", env_name, "RT_ACACHE_V"), "two")
   expect_identical(acache_runs(counter), 4L)
 
+  # processx's own variables are not part of the key: processx 3.10 sets
+  # `PROCESSX_RM_PATH` when it loads, after the first command of a session.
+  withr::with_envvar(c(PROCESSX_RM_PATH = "rt-acache-rm"), {
+    expect_identical(acache_values("run_bin", env_name, "RT_ACACHE_V"), "two")
+  })
+  expect_identical(acache_runs(counter), 4L)
+
   # A variable of the session changes what the command starts from.
   withr::local_envvar(RT_ACACHE_SESSION = "new")
   expect_identical(

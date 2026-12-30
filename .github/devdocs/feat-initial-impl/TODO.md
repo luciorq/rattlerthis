@@ -11,11 +11,23 @@ monorepo in lockstep and move fast. Last bumped 2026-11-10 (`rattler`
 `rattler_repodata_gateway` 0.38.1, `rattler_virtual_packages` 8.1.5): the
 release train of 2026-11-02, pinned with `=` in `src/rust/Cargo.toml`.
 The next train (rattler 0.55.6 and 0.55.7) needs Rust 1.95 through
-`windows-registry` 0.100 and `parking_lot` 0.13, above CRAN's floor. Bump
+`windows-registry` 0.100 and `parking_lot` 0.13, above CRAN's floor.
+Checked again on 2026-12-02: the latest set (`rattler` 0.55.9,
+`rattler_solve` 13.0.1, `rattler_conda_types` 0.58.4) still needs 1.95,
+now because `rattler`, `rattler_cache` and `rattler_repodata_gateway`
+require `parking_lot` ^0.13 themselves, and CRAN's macOS (1.91.1 to 1.93)
+and Windows (1.92) machines are below it. The family stays at the
+2026-11-02 train; everything else was bumped on 2026-12-02 to the newest
+versions that build with Rust 1.88 (`CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback
+cargo update`), plus `base64` 0.23, `windows-sys` 0.101, `zstd` 0.14 (dev)
+and extendr at `e68beef`. Bump
 them together: mismatched versions can resolve to two copies of one crate
-and fail to compile. After every bump run `just update-vendor` and
-`just check-msrv` (MSRV 1.88, CRAN's lowest flavour is 1.91.1), and check
-whether the gateway still emits duplicate records (below).
+and fail to compile. After every bump run `just update-vendor` (it
+minimizes the tree and builds it offline on this machine), `just
+check-vendor-targets` (the other targets), `just verify-vendor` on macOS
+and Windows when available, and `just check-msrv` (MSRV 1.88, CRAN's
+lowest flavour is 1.91.1), and check whether the gateway still emits
+duplicate records (below).
 
 ## Done (history, short)
 
@@ -47,6 +59,23 @@ whether the gateway still emits duplicate records (below).
   `tools/config.R` checks `pkg-config` + OpenSSL on Linux; `native-tls`
   instead of `rustls`; `cargo vendor-filterer` per shipped triple; crate
   contents stripped; rustc's `native-static-libs` linked into the package.
+- **2026-12-02, vendor minimization**: `tools/vendor-minimize.py` deletes
+  the cfg-dead Rust modules, non-source files and unused winapi import
+  libraries, and cuts test code, dead-cfg items, comments (license notices
+  kept) and docs out of the remaining Rust files; reproducible archive;
+  new tasks `vendor-minimize`, `verify-vendor`, `check-vendor-targets`,
+  `vendor-report`. 33.4MB -> 7.78MB (600MB -> 123MB unpacked); see
+  PLAN.md "Vendor minimization". Same day: every vendoring tool pinned in
+  per-tool pixi environments (`tools/vendor/pixi.toml` + `pixi.lock`,
+  `--clean-env`, private `CARGO_HOME`, cargo-vendor-filterer 0.5.18 built
+  from the pinned Rust) and `tools/vendor/vendor-record.txt` checked by
+  `vendor-report` (PLAN.md "Pinned tools").
+- **2026-12-30, Windows build with Cargo 1.100 or later**: the final link
+  failed (`cannot find -lwindows.0.48.5`, `-lwinapi_*`) on x64 and ARM64.
+  Cargo 1.100 writes a build script's output to
+  `build/<crate>/<hash>/run/stdout`, no longer `build/<crate>-<hash>/output`,
+  so `src/Makevars.win.in` found no import libraries to copy. It reads both
+  now. CI had failed with it since 2026-11-12.
 - **2026-10-22, build fixes**: per-platform vendoring merge with a stub
   guard; a vendor marker so a failed build never reuses a stale tree;
   Windows import libraries copied into `$(LIBDIR)`.
@@ -102,18 +131,21 @@ whether the gateway still emits duplicate records (below).
       (2026-10-28, release build, `--no-tests`) had no error; its WARNING
       (no `checkbashisms` script) and NOTEs (no network time, the
       conda-forge toolchain's `-march=nocona`) came from that machine.
-- [ ] `cran-comments.md`: justify the vendored tarball (35.0MB on
-      2026-11-05, about 3x the largest accepted Rust package, `tok` at
-      11.6MB; see PLAN.md "Vendoring and CRAN size"). If refused, download
+- [ ] `cran-comments.md`: justify the vendored tarball (7.78MB on
+      2026-12-02, below the largest accepted Rust packages, `tok` at
+      11.6MB and `prqlr` at 9.1MB; see PLAN.md "Vendoring and CRAN size"),
+      and say that the vendored Rust sources are minimized (comments,
+      documentation and test code removed, license notices kept, each
+      edited file marked as modified). If refused, download
       it from Zenodo with an embedded sha256 (PLAN.md "Releasing the
       vendored tarball").
 - [ ] Vendored-tarball release tooling, before the first CRAN submission
       (PLAN.md "Checksum tooling"): record sha256, size, crate count and
       the `Cargo.lock` sha256 of each released tarball in a committed
-      file; a `just verify-vendor` recipe that checks the Zenodo copy;
-      a verified Zenodo download in `tools/config.R` when the tarball is
-      missing; ideally a reproducible archive (fixed `tar` metadata and
-      `xz` threads).
+      file; a `just verify-vendor-release` recipe that checks the Zenodo
+      copy; a verified Zenodo download in `tools/config.R` when the
+      tarball is missing. (The reproducible archive, pinned tools and the
+      record of the current tarball are done, 2026-12-02.)
 - [ ] A Zenodo record for `vendor.tar.xz`, with one version per released
       tarball (each CRAN submission or update, and each major release).
 - [ ] `LICENSE.note` for the authorship and copyright of the vendored
@@ -144,7 +176,7 @@ whether the gateway still emits duplicate records (below).
       that is never available and aborts with `rattlerthis_rust_unavailable`
       (`test-rust-unavailable.R`). rattler does not compile for
       `wasm32-unknown-emscripten` (`mio`, through tokio's `net`).
-- [ ] Move the `extendr-api` git pin (`74afddc`) to the first extendr
+- [ ] Move the `extendr-api` git pin (`e68beef`) to the first extendr
       release that contains #1101 (the `write__make_<module>_wrappers` C
       entry point), and then to crates.io. Not in 0.9.0 or 0.8.2
       (re-checked 2026-11-05).
@@ -153,8 +185,9 @@ whether the gateway still emits duplicate records (below).
       (0.5.0.9000 does not exist, and made rextendr warn).
 - [ ] `cargo tree --duplicates` (or `cargo-deny`) as a CI step, so
       re-vendoring does not regrow version drift.
-- [ ] No CI step detects a stale `vendor.tar.xz` after a
-      `Cargo.toml` / `Cargo.lock` change.
+- [ ] First run of `.github/workflows/cran-path.yaml` (added 2026-12-30):
+      it detects a stale `vendor.tar.xz` after a `Cargo.toml` /
+      `Cargo.lock` change, and builds offline on every platform.
 - [ ] Report upstream to `conda/rattler`, and drop `dedup_repodata()` once
       the gateway stops emitting duplicate records (still present in
       `rattler_repodata_gateway` 0.33.2). With 0.38.1 (2026-11-10), three

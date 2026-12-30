@@ -536,11 +536,56 @@ rattler_resolve_run_in_prefix <- function(
   activation_env[["CONDA_DEFAULT_ENV"]] <- env_label
   activation_env[["CONDA_PROMPT_MODIFIER"]] <- paste0("(", env_label, ") ")
   return(list(
-    command = cmd,
+    command = rattler_native_command(cmd),
     args = as.character(args),
     env = activation_env,
     dir = NULL
   ))
+}
+
+#' An absolute command path as Windows writes it
+#'
+#' As condathis's micromamba backend (`resolve_env_bin_path()` and
+#' `native_command_path()` in condathis): on Windows, an absolute `cmd`
+#' that names a file, as it is (when its name has an extension) or with an
+#' extension of `PATHEXT`, becomes the path of that file with every `/`
+#' as `\\`. A program sees the path it was started as in its own command
+#' line, and some read it there: `cmd.exe` started as
+#' `C:/Windows/System32/cmd.exe` fails with "The syntax of the command is
+#' incorrect.", and condathis prints the path in its `Running` line. A
+#' bare name is kept: condathis looks it up on the command's `PATH`.
+#'
+#' @param cmd Character string, the command.
+#' @param on_windows Logical. Whether to apply the Windows rule.
+#' @param pathext Character string, the value of `PATHEXT`.
+#'
+#' @returns A character string.
+#'
+#' @keywords internal
+#' @noRd
+rattler_native_command <- function(
+  cmd,
+  on_windows = is_windows(),
+  pathext = Sys.getenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+) {
+  cmd <- as.character(cmd)
+  if (isFALSE(on_windows) || isFALSE(fs::is_absolute_path(cmd))) {
+    return(cmd)
+  }
+  extensions <- strsplit(pathext, ";", fixed = TRUE)[[1L]]
+  extensions <- extensions[nzchar(extensions)]
+  candidates <- c(paste0(cmd, tolower(extensions)), paste0(cmd, extensions))
+  # As processx (`CreateProcess()`): the name as it is only when its file
+  # name has a `.` that is not its last character.
+  if (isTRUE(grepl("\\.[^./\\\\:]+$", cmd))) {
+    candidates <- c(cmd, candidates)
+  }
+  for (candidate in unique(candidates)) {
+    if (isTRUE(file.exists(candidate)) && isFALSE(dir.exists(candidate))) {
+      return(gsub("/", "\\", candidate, fixed = TRUE))
+    }
+  }
+  return(cmd)
 }
 
 #' The name of an environment given by its directory

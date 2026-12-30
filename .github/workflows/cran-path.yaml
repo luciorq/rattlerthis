@@ -1,0 +1,161 @@
+# The CRAN build of rattlerthis: offline, from the vendored crates.
+#
+# `src/rust/vendor.tar.xz` is not in git, so R-CMD-check.yaml and
+# win-arm64.yaml download the crates. This workflow covers the other path:
+#
+# + `vendor` regenerates the tarball with the pinned tools of tools/vendor/
+#   (`just vendor-tarball`) and fails if it differs from the committed
+#   tools/vendor/vendor-record.txt: a dependency changed without
+#   `just update-vendor`, or the archive is not reproducible.
+# + `cran-path` builds the source package with that tarball in it, checks it
+#   with NOT_CRAN unset (`-j 2 --offline`) and runs the full test suite against
+#   the installed package: no failure, no error and exactly 2 skips (the
+#   wheel tests). See .github/scripts/check-cran-path.sh and run-tests.R.
+# + Rust: the current stable release on every platform, and on Windows x64
+#   also 1.91.1, the oldest Rust on CRAN's machines (`just check-msrv`).
+#   Cargo 1.100 moved the output of build scripts, which
+#   src/Makevars.win.in reads, so both layouts need a build.
+# + condathis comes from the `Remotes` field of DESCRIPTION, which must be
+#   pushed first.
+---
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'DESCRIPTION'
+      - 'cleanup*'
+      - 'configure*'
+      - 'justfile'
+      - 'src/**'
+      - 'tools/**'
+      - '.github/workflows/cran-path.yaml'
+      - '.github/scripts/**'
+
+  pull_request:
+    paths:
+      - 'DESCRIPTION'
+      - 'cleanup*'
+      - 'configure*'
+      - 'justfile'
+      - 'src/**'
+      - 'tools/**'
+      - '.github/workflows/cran-path.yaml'
+      - '.github/scripts/**'
+
+  workflow_dispatch:
+
+name: cran-path
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The justfile asks R for its pkg-config when it loads.
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.85.0
+          run-install: false
+
+      - name: Install just
+        run: |
+          pixi global install "just==1.59.0"
+          echo "${HOME}/.pixi/bin" >> "${GITHUB_PATH}"
+
+      - name: Regenerate the vendored tarball
+        run: just vendor-tarball
+
+      - name: Compare with the committed record
+        run: |
+          cat tools/vendor/vendor-record.txt
+          if ! git diff --exit-code -- tools/vendor src/rust/vendor-config.toml src/rust/Cargo.lock; then
+            echo "::error::The vendored tarball differs from tools/vendor/vendor-record.txt. Run 'just update-vendor' and commit the result."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vendor-tarball
+          path: src/rust/vendor.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  cran-path:
+    needs: vendor
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 120
+
+    name: ${{ matrix.config.os }} (Rust ${{ matrix.config.rust }})
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: ubuntu-latest, rust: 'stable'}
+          - {os: macos-latest, rust: 'stable'}
+          - {os: windows-latest, rust: 'stable'}
+          - {os: windows-latest, rust: '1.91.1'}
+          - {os: windows-11-arm, rust: 'stable', repos: 'https://cran.r-universe.dev'}
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      MICROMAMBA_VERSION: 2.10.0-1
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Windows ARM64: binary packages come from r-universe (win-arm64.yaml).
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: ${{ matrix.config.os != 'windows-11-arm' }}
+          extra-repositories: ${{ matrix.config.repos }}
+
+      - name: Set up Rust
+        shell: bash
+        run: bash .github/scripts/setup-rust.sh "${{ matrix.config.rust }}"
+
+      - name: Set up micromamba for the parity tests
+        shell: bash
+        run: bash .github/scripts/install-micromamba.sh "${MICROMAMBA_VERSION}"
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: vendor-tarball
+          path: src/rust
+
+      - name: Check the CRAN build (offline, NOT_CRAN unset)
+        shell: bash
+        run: bash .github/scripts/check-cran-path.sh check
+
+      - name: Test (0 failures, 0 errors, exactly 2 skips)
+        shell: bash
+        run: Rscript .github/scripts/run-tests.R check 2
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: check-logs-${{ matrix.config.os }}-${{ matrix.config.rust }}
+          path: |
+            check/*.Rcheck/00check.log
+            check/*.Rcheck/00install.out

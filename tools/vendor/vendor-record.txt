@@ -1,0 +1,13 @@
+# Written by `just update-vendor`; checked by `just vendor-report`.
+# Same Cargo.lock and pixi.lock => same tree and archive checksums.
+cargo_lock_sha256 524ddca984c1ea1a6d3803fb8af65844967e214d4833abb3ec6a4b9b3342f63c
+pixi_lock_sha256 728c7bb7fc1930c1e1a0dcc3637287135c1018bd73eded3e7e7a0159da845d1a
+tree_sha256 b0688c083943af764cc87f91c6df600e3380e29d0452d63eec661651e1ab8197
+tree_files 7955
+archive_sha256 bd5861cdeca8cf903c70b3eb12e32a39919da59e010f00c650327ecba9c9465d
+archive_bytes 7777940
+tool cargo 1.99.1
+tool cargo-vendor-filterer 0.5.18
+tool python 3.15.2
+tool tar 1.35
+tool xz 5.8.3

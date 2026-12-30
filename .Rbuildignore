@@ -56,3 +56,5 @@
 ^PLAN\.md$
 ^tools/make-test-channels\.py$
 ^tools/make-test-wheel\.py$
+^tools/vendor-minimize\.py$
+^tools/vendor$

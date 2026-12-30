@@ -52,7 +52,7 @@ jobs:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
       NOT_CRAN: true
-      MICROMAMBA_VERSION: 2.10.0-0
+      MICROMAMBA_VERSION: 2.10.0-1
 
     steps:
       - uses: actions/checkout@v7

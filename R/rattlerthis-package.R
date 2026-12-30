@@ -1,24 +1,24 @@
 #' rattlerthis: The 'rattler' Backend for 'condathis'
 #'
-#' rattlerthis is the backend `"rattler"` of condathis. It creates Conda
+#' `rattlerthis` is the backend `"rattler"` of `condathis`. It creates Conda
 #' environments, installs packages into them and activates them in the R
 #' process, through the Rust library 'rattler'
 #' (<https://github.com/conda/rattler>), without a package manager binary.
-#' It exports no functions and has no options of its own: use condathis's
+#' It exports no functions and has no options of its own: use `condathis`'s
 #' functions with `method = "rattler"`.
 #'
 #' ```r
-#' condathis::create_env("ripgrep", env_name = "rg", method = "rattler")
-#' condathis::run("rg", "--version", env_name = "rg")
+#' condathis::create_env("ripgrep", env_name = "ripgrep-env", method = "rattler")
+#' condathis::run("rg", "--version", env_name = "ripgrep-env")
 #' condathis::list_envs(method = "rattler")
 #' ```
 #'
-#' condathis loads rattlerthis when `method = "rattler"` is used, and when
+#' `condathis` loads `rattlerthis` when `method = "rattler"` is used, and when
 #' rattler environments exist, so `method = "auto"` finds them. Every
-#' argument, check, message, result and condition class is condathis's, as
+#' argument, check, message, result and condition class is `condathis`'s, as
 #' are [condathis::with_sandbox_dir()] and [condathis::clean_cache()]. The
-#' environments live in `condathis::backend_root_dir("rattler")`, the
-#' directory `rattler` inside condathis's data directory, with rattler's own
+#' environments live in `envs` inside `condathis::backend_root_dir("rattler")`,
+#' the directory `rattler` inside `condathis`'s data directory, with rattler's own
 #' package cache (`pkgs`) and channel metadata cache (`repodata_cache`).
 #' The generic Conda variables `CONDA_OVERRIDE_*` are honored, as by
 #' micromamba.
@@ -28,11 +28,11 @@
 #' [condathis::run_bin()] and [condathis::run_pipeline()] activate the
 #' environment the same way (also one given by [condathis::env_path()]),
 #' the activation is cached per environment until the environment or the
-#' session's variables change, and condathis lets only one R session at a
+#' session's variables change, and `condathis` lets only one R session at a
 #' time change an environment. What a user may notice:
 #'
 #' * Link scripts: rattler never runs the `pre-link`, `post-link` or
-#'   `pre-unlink` scripts of packages, and condathis warns with class
+#'   `pre-unlink` scripts of packages, and `condathis` warns with class
 #'   `condathis_link_scripts_skipped`, naming the packages. micromamba runs
 #'   them (and ignores a script that fails). `activate.d` scripts run with
 #'   both backends. rattler does not byte-compile `noarch` Python packages
@@ -44,7 +44,7 @@
 #'   [condathis::install_packages()], `cmd`, `stderr` and `pid` are `NA`
 #'   (`stderr` is pip's after pip steps), and `stdout` holds the
 #'   transaction lines (`""` when nothing changed).
-#' * Errors have condathis's classes with both backends. Instead of
+#' * Errors have `condathis`'s classes with both backends. Instead of
 #'   micromamba's status classes, a rattler failure has the parent classes
 #'   `rattlerthis_rattler_<kind>` (such as `rattlerthis_rattler_solve`) and
 #'   `rattlerthis_rattler_error`. The error texts differ.
@@ -72,24 +72,24 @@
 #'   (and, on macOS, is excluded from Time Machine backups), and its paths
 #'   are 8 characters longer than micromamba's (the 260-character path
 #'   limit of Windows). On Windows, a file of a running program that cannot
-#'   be deleted when its environment is removed stays in condathis's trash
+#'   be deleted when its environment is removed stays in `condathis`'s trash
 #'   and is deleted by a later removal; micromamba leaves it as
 #'   `.mamba_trash`.
-#' * rattler solves for the platform rattlerthis was built for, which is
-#'   the platform of the micromamba binary condathis installs for that R
+#' * rattler solves for the platform `rattlerthis` was built for, which is
+#'   the platform of the micromamba binary `condathis` installs for that R
 #'   (an x64 R on an ARM64 Windows PC solves for `win-64`); micromamba
 #'   solves for the platform of the binary it runs, which differs when
-#'   condathis uses a binary another R installed or one given with
+#'   `condathis` uses a binary another R installed or one given with
 #'   `CONDATHIS_MICROMAMBA_PATH`.
 #' * In a forked child process on macOS (`parallel::mcparallel()`,
 #'   `parallel::mclapply()`), creates, installs and downloads fail with an
 #'   error; running commands works. On Linux forks are fully supported, and
 #'   PSOCK workers work everywhere.
 #' * Network: both backends honor the same settings, as micromamba has them
-#'   when condathis runs it: the proxy variables `http_proxy`,
+#'   when `condathis` runs it: the proxy variables `http_proxy`,
 #'   `https_proxy`, `all_proxy` and `no_proxy` (the last three also in
 #'   capitals), the system's CA certificates (or `ssl/cert.pem` in
-#'   condathis's directory) but no CA variable such as `SSL_CERT_FILE`,
+#'   `condathis`'s directory) but no CA variable such as `SSL_CERT_FILE`,
 #'   and the credentials of `~/.mamba/auth/authentication.json`, `.netrc`
 #'   and channel URLs. Channel metadata is reused as micromamba reuses it
 #'   (for an hour, or as long as the server allows), but for a channel
@@ -99,8 +99,8 @@
 #'   cache, where micromamba asks the network.
 #' * Channels: a local channel in a directory with a space works with
 #'   rattler everywhere; micromamba reads it through another path to the
-#'   same directory, which condathis cannot make on a Windows volume
-#'   without short (8.3) names, or on Linux and macOS when condathis's own
+#'   same directory, which `condathis` cannot make on a Windows volume
+#'   without short (8.3) names, or on Linux and macOS when `condathis`'s own
 #'   directory has a space.
 #' * Environment metadata: a `#` comment line in `conda-meta/pinned` is
 #'   skipped by rattler, where micromamba fails every install. rattler

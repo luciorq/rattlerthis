@@ -417,9 +417,16 @@ test_that("an environment round-trips through condathis's public API", {
   expect_identical(res$status, 0L)
   expect_identical(res$cmd, NA_character_)
   # Backend-specific: one transaction line per package.
+  polyglot <- condathis_polyglot_package()
   expect_match(
     res$stdout,
-    "^[+] polyglot 0[.]1[.]0 h4616a5c_0 [^\n]*polyglot-channel/noarch\n$"
+    paste0(
+      "^[+] polyglot ",
+      gsub(".", "[.]", polyglot[["version"]], fixed = TRUE),
+      " ",
+      polyglot[["build"]],
+      " [^\n]*polyglot-channel/noarch\n$"
+    )
   )
 
   # list_packages(): the six columns, with their types.
@@ -430,9 +437,9 @@ test_that("an environment round-trips through condathis's public API", {
   }
   expect_identical(attr(pkgs, "row.names"), 1L)
   expect_identical(pkgs$name, "polyglot")
-  expect_identical(pkgs$version, "0.1.0")
-  expect_identical(pkgs$build_number, 0L)
-  expect_identical(pkgs$build_string, "h4616a5c_0")
+  expect_identical(pkgs$version, polyglot[["version"]])
+  expect_identical(pkgs$build_number, as.integer(polyglot[["build_number"]]))
+  expect_identical(pkgs$build_string, polyglot[["build"]])
   expect_identical(pkgs$platform, "noarch")
   expect_match(pkgs$channel, "polyglot-channel", fixed = TRUE)
 

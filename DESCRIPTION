@@ -35,8 +35,8 @@ Config/Needs/dev: devtools, pkgload, remotes, rcmdcheck, covr, testthat,
     styler, rextendr
 Config/rextendr/version: 0.5.0
 Config/roxygen2/markdown: TRUE
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.0
 Config/testthat/edition: 3
 Encoding: UTF-8
 SystemRequirements: GNU make, Cargo (Rust's package manager), rustc >=
-    1.88.0, OpenSSL on Linux (libssl-dev / openssl-devel)
+    1.88.0, pkg-config and OpenSSL on Linux (libssl-dev / openssl-devel)

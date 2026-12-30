@@ -1,5 +1,5 @@
 # condathis::clean_cache() with the rattler backend (spec 3.12 and 6.2,
-# row test-clean-cache.R; D25, C-I, C-J, C-L): it empties rattler's package
+# row test-clean_cache.R; D25, C-I, C-J, C-L): it empties rattler's package
 # cache (`<rattler root>/pkgs`) and channel metadata cache
 # (`<rattler root>/repodata_cache`) through `backend_clean_cache()`, and
 # condathis deletes `<rattler root>/conda-pkgs`, the package cache of Conda

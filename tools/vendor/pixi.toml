@@ -1,0 +1,36 @@
+# Pinned tools that generate src/rust/vendor.tar.xz (`just update-vendor`).
+# Each tool has its own environment, so no package of one tool can change
+# another tool's behaviour. `pixi.lock` pins every package build for every
+# platform; recipes run with `--locked` and `--clean-env`, so neither a newer
+# conda-forge build nor the caller's environment variables change the result.
+# Change a pin here, then run `pixi lock` in this directory and
+# `just update-vendor`, and commit pixi.lock with the new vendor.sha256.
+[workspace]
+name = "rattlerthis-vendor"
+channels = ["conda-forge"]
+platforms = ["linux-64", "linux-aarch64", "osx-64", "osx-arm64"]
+
+# `cargo vendor`, `cargo metadata` and `cargo tree`, and the build of
+# cargo-vendor-filterer (not packaged on conda-forge; see the justfile).
+[feature.rust.dependencies]
+rust = "==1.99.1"
+
+# A private cargo home: the caller's ~/.cargo/config.toml (source
+# replacement, registries, net settings) must not reach `cargo vendor`.
+# Downloaded crates are checksum-verified against Cargo.lock either way.
+[feature.rust.activation.env]
+CARGO_HOME = "$PIXI_PROJECT_ROOT/.pixi/cargo-home"
+
+# tools/vendor-minimize.py and the merge and checksum scripts.
+[feature.python.dependencies]
+python = "==3.15.2"
+
+# The reproducible archive: GNU tar (--sort=name) and xz.
+[feature.archive.dependencies]
+tar = "==1.35"
+xz = "==5.8.3"
+
+[environments]
+rust = { features = ["rust"], no-default-feature = true }
+python = { features = ["python"], no-default-feature = true }
+archive = { features = ["archive"], no-default-feature = true }

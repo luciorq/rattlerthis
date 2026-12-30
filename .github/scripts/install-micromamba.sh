@@ -4,7 +4,7 @@
 # for `method = "micromamba"`, which rattlerthis's parity tests compare with
 # `method = "rattler"`. The tests never download micromamba themselves.
 #
-# usage: install-micromamba.sh <version>   (e.g. 2.10.0-0, condathis's default)
+# usage: install-micromamba.sh <version>   (e.g. 2.10.0-1, condathis's default)
 set -euo pipefail
 
 version="${1:?usage: install-micromamba.sh <version>}"

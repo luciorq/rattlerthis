@@ -743,6 +743,35 @@ test_that("an environment given by its directory is named as libmamba names it",
   )
 })
 
+test_that("an absolute command is spelled as Windows writes it, as for micromamba", {
+  dir <- withr::local_tempdir(pattern = "rt-native-cmd-")
+  exe <- file.path(dir, "tool.exe")
+  bat <- file.path(dir, "script.bat")
+  file.create(exe, bat)
+  slashed <- function(path) gsub("/", "\\", path, fixed = TRUE)
+  pathext <- ".COM;.EXE;.BAT;.CMD"
+  expect_identical(
+    rattler_native_command(exe, on_windows = TRUE, pathext = pathext),
+    slashed(exe)
+  )
+  # Without an extension, as processx: only with one of PATHEXT.
+  expect_identical(
+    rattler_native_command(file.path(dir, "script"), on_windows = TRUE, pathext = pathext),
+    slashed(bat)
+  )
+  # Kept: a bare name, a path naming no file, and off Windows.
+  expect_identical(
+    rattler_native_command("tool", on_windows = TRUE, pathext = pathext),
+    "tool"
+  )
+  missing <- file.path(dir, "none.exe")
+  expect_identical(
+    rattler_native_command(missing, on_windows = TRUE, pathext = pathext),
+    missing
+  )
+  expect_identical(rattler_native_command(exe, on_windows = FALSE), exe)
+})
+
 test_that("backend_resolve_run() aborts for a missing environment", {
   cnd <- expect_error(
     call_hook(
@@ -1215,6 +1244,58 @@ test_that("the pip steps get the variables that condathis gives the commands of 
     unname(env[["XDG_CACHE_HOME"]]),
     as.character(rattler_tool_cache_dir())
   )
+})
+
+test_that("the pip steps name the environment in CONDA_DEFAULT_ENV", {
+  # condathis's `base_env` sets `CONDA_DEFAULT_ENV` to "", and uv (0.13)
+  # takes a conda prefix with an empty `CONDA_DEFAULT_ENV` for a base
+  # environment: `uv pip install` stopped with "No virtual environment
+  # found". The step names the environment as libmamba's activation does.
+  root <- withr::local_tempdir(pattern = "rt-hooks-pip-name-")
+  prefix <- file.path(root, "envs", "rt-hooks-named")
+  bin_dir <- if (isTRUE(is_windows())) {
+    file.path(prefix, "Scripts")
+  } else {
+    file.path(prefix, "bin")
+  }
+  dir.create(bin_dir, recursive = TRUE)
+  for (program in c("uv", "python")) {
+    path <- file.path(bin_dir, if (isTRUE(is_windows())) {
+      paste0(program, ".exe")
+    } else {
+      program
+    })
+    file.create(path)
+    Sys.chmod(path, "0755")
+  }
+  cwd <- withr::local_tempdir(pattern = "rt-hooks-pip-cwd-")
+  seen <- list()
+  local_mocked_bindings(
+    rattler_activation = function(prefix, base_env, ...) {
+      c(CONDA_PREFIX = prefix, CONDA_SHLVL = "1")
+    }
+  )
+  local_mocked_bindings(
+    run = function(command, args, env, ...) {
+      seen[[basename(command)]] <<- env
+      list(status = 0L, stdout = "", stderr = "")
+    },
+    .package = "processx"
+  )
+  for (manager in c("uv", "pip")) {
+    rattler_run_pip_step(
+      list(manager = manager, specs = "six==1.16.0", cwd = cwd),
+      prefix = prefix,
+      strategy = "silent",
+      call = NULL
+    )
+  }
+  expect_length(seen, 2L)
+  for (env in seen) {
+    expect_identical(env[["CONDA_DEFAULT_ENV"]], "rt-hooks-named")
+    expect_identical(env[["CONDA_PROMPT_MODIFIER"]], "(rt-hooks-named) ")
+    expect_identical(env[["CONDA_PREFIX"]], prefix)
+  }
 })
 
 test_that("the pip steps start from the block that condathis gives every child", {

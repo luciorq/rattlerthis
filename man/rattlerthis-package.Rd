@@ -6,25 +6,25 @@
 \alias{rattlerthis-package}
 \title{rattlerthis: The 'rattler' Backend for 'condathis'}
 \description{
-rattlerthis is the backend \code{"rattler"} of condathis. It creates Conda
+\code{rattlerthis} is the backend \code{"rattler"} of \code{condathis}. It creates Conda
 environments, installs packages into them and activates them in the R
 process, through the Rust library 'rattler'
 (\url{https://github.com/conda/rattler}), without a package manager binary.
-It exports no functions and has no options of its own: use condathis's
+It exports no functions and has no options of its own: use \code{condathis}'s
 functions with \code{method = "rattler"}.
 }
 \details{
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{condathis::create_env("ripgrep", env_name = "rg", method = "rattler")
-condathis::run("rg", "--version", env_name = "rg")
+\if{html}{\out{<div class="sourceCode r">}}\preformatted{condathis::create_env("ripgrep", env_name = "ripgrep-env", method = "rattler")
+condathis::run("rg", "--version", env_name = "ripgrep-env")
 condathis::list_envs(method = "rattler")
 }\if{html}{\out{</div>}}
 
-condathis loads rattlerthis when \code{method = "rattler"} is used, and when
+\code{condathis} loads \code{rattlerthis} when \code{method = "rattler"} is used, and when
 rattler environments exist, so \code{method = "auto"} finds them. Every
-argument, check, message, result and condition class is condathis's, as
+argument, check, message, result and condition class is \code{condathis}'s, as
 are \code{\link[condathis:with_sandbox_dir]{condathis::with_sandbox_dir()}} and \code{\link[condathis:clean_cache]{condathis::clean_cache()}}. The
-environments live in \code{condathis::backend_root_dir("rattler")}, the
-directory \code{rattler} inside condathis's data directory, with rattler's own
+environments live in \code{envs} inside \code{condathis::backend_root_dir("rattler")},
+the directory \code{rattler} inside \code{condathis}'s data directory, with rattler's own
 package cache (\code{pkgs}) and channel metadata cache (\code{repodata_cache}).
 The generic Conda variables \verb{CONDA_OVERRIDE_*} are honored, as by
 micromamba.
@@ -35,11 +35,11 @@ Both backends behave the same wherever possible: \code{\link[condathis:run]{cond
 \code{\link[condathis:run_bin]{condathis::run_bin()}} and \code{\link[condathis:run_pipeline]{condathis::run_pipeline()}} activate the
 environment the same way (also one given by \code{\link[condathis:env_path]{condathis::env_path()}}),
 the activation is cached per environment until the environment or the
-session's variables change, and condathis lets only one R session at a
+session's variables change, and \code{condathis} lets only one R session at a
 time change an environment. What a user may notice:
 \itemize{
 \item Link scripts: rattler never runs the \code{pre-link}, \code{post-link} or
-\code{pre-unlink} scripts of packages, and condathis warns with class
+\code{pre-unlink} scripts of packages, and \code{condathis} warns with class
 \code{condathis_link_scripts_skipped}, naming the packages. micromamba runs
 them (and ignores a script that fails). \code{activate.d} scripts run with
 both backends. rattler does not byte-compile \code{noarch} Python packages
@@ -51,7 +51,7 @@ the results of \code{\link[condathis:create_env]{condathis::create_env()}} and
 \code{\link[condathis:install_packages]{condathis::install_packages()}}, \code{cmd}, \code{stderr} and \code{pid} are \code{NA}
 (\code{stderr} is pip's after pip steps), and \code{stdout} holds the
 transaction lines (\code{""} when nothing changed).
-\item Errors have condathis's classes with both backends. Instead of
+\item Errors have \code{condathis}'s classes with both backends. Instead of
 micromamba's status classes, a rattler failure has the parent classes
 \verb{rattlerthis_rattler_<kind>} (such as \code{rattlerthis_rattler_solve}) and
 \code{rattlerthis_rattler_error}. The error texts differ.
@@ -79,24 +79,24 @@ directories stay. Every rattler environment has a \code{CACHEDIR.TAG} file
 (and, on macOS, is excluded from Time Machine backups), and its paths
 are 8 characters longer than micromamba's (the 260-character path
 limit of Windows). On Windows, a file of a running program that cannot
-be deleted when its environment is removed stays in condathis's trash
+be deleted when its environment is removed stays in \code{condathis}'s trash
 and is deleted by a later removal; micromamba leaves it as
 \code{.mamba_trash}.
-\item rattler solves for the platform rattlerthis was built for, which is
-the platform of the micromamba binary condathis installs for that R
+\item rattler solves for the platform \code{rattlerthis} was built for, which is
+the platform of the micromamba binary \code{condathis} installs for that R
 (an x64 R on an ARM64 Windows PC solves for \code{win-64}); micromamba
 solves for the platform of the binary it runs, which differs when
-condathis uses a binary another R installed or one given with
+\code{condathis} uses a binary another R installed or one given with
 \code{CONDATHIS_MICROMAMBA_PATH}.
 \item In a forked child process on macOS (\code{parallel::mcparallel()},
 \code{parallel::mclapply()}), creates, installs and downloads fail with an
 error; running commands works. On Linux forks are fully supported, and
 PSOCK workers work everywhere.
 \item Network: both backends honor the same settings, as micromamba has them
-when condathis runs it: the proxy variables \code{http_proxy},
+when \code{condathis} runs it: the proxy variables \code{http_proxy},
 \code{https_proxy}, \code{all_proxy} and \code{no_proxy} (the last three also in
 capitals), the system's CA certificates (or \code{ssl/cert.pem} in
-condathis's directory) but no CA variable such as \code{SSL_CERT_FILE},
+\code{condathis}'s directory) but no CA variable such as \code{SSL_CERT_FILE},
 and the credentials of \verb{~/.mamba/auth/authentication.json}, \code{.netrc}
 and channel URLs. Channel metadata is reused as micromamba reuses it
 (for an hour, or as long as the server allows), but for a channel
@@ -106,8 +106,8 @@ rattler checks certificate revocation only against the system's
 cache, where micromamba asks the network.
 \item Channels: a local channel in a directory with a space works with
 rattler everywhere; micromamba reads it through another path to the
-same directory, which condathis cannot make on a Windows volume
-without short (8.3) names, or on Linux and macOS when condathis's own
+same directory, which \code{condathis} cannot make on a Windows volume
+without short (8.3) names, or on Linux and macOS when \code{condathis}'s own
 directory has a space.
 \item Environment metadata: a \verb{#} comment line in \code{conda-meta/pinned} is
 skipped by rattler, where micromamba fails every install. rattler

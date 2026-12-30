@@ -1,5 +1,5 @@
 # Helpers of test-parity-childenv.R, test-parity-verbose.R,
-# test-parity-linkscripts.R, test-clean-cache.R and test-sandbox.R. Every
+# test-parity-linkscripts.R, test-clean_cache.R and test-sandbox.R. Every
 # name starts with `pr_`, so these never collide with the helpers of other
 # test files.
 

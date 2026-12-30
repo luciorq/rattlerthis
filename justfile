@@ -16,6 +16,12 @@ github_org := 'luciorq'
 # own `pkg-config` sees, in front of any existing value. With a system
 # OpenSSL this is the system directory, which changes nothing. Not needed on
 # macOS and Windows (native TLS).
+#
+# A plain `cargo` (as in `update-vendor`'s offline check) does not run with
+# R's `PATH` either, so `openssl-sys` may not find `pkg-config` at all.
+# `PKG_CONFIG` names the binary R itself finds; the `pkg-config` crate that
+# `openssl-sys` uses reads it.
+export PKG_CONFIG := if os() == "linux" { `Rscript -e 'p <- Sys.which("pkg-config"); cat(if (nzchar(p)) p else "pkg-config")'` } else { env_var_or_default("PKG_CONFIG", "pkg-config") }
 export PKG_CONFIG_PATH := if os() == "linux" { `Rscript -e 'd <- tryCatch(suppressWarnings(system2("pkg-config", c("--variable=pcfiledir", "openssl"), stdout = TRUE, stderr = FALSE)), error = function(e) character()); d <- c(utils::head(d, 1L), Sys.getenv("PKG_CONFIG_PATH")); cat(paste(d[!is.na(d) & nzchar(d)], collapse = ":"))'` } else { env_var_or_default("PKG_CONFIG_PATH", "") }
 
 @default:
@@ -358,22 +364,38 @@ check-msrv cran_floor='1.91.1':
   sys.exit(1 if bad else 0)
   '
 
+# Pinned vendoring tools (tools/vendor/pixi.toml). `--locked` fails if
+# pixi.lock does not match pixi.toml; `--clean-env` passes no caller
+# variables but HOME, USER, SHELL and the locale (and PATH is the
+# environment's own `bin` only), so no host RUSTFLAGS, CARGO_*, PYTHON* or
+# XZ_OPT reaches the tools. The rust environment sets a private CARGO_HOME.
+vendor_pixi := "pixi run --manifest-path tools/vendor/pixi.toml --locked --clean-env"
+vendor_filterer_version := "0.5.18"
+vendor_filterer := "tools/vendor/.pixi/cargo-vendor-filterer-" + vendor_filterer_version + "/bin/cargo-vendor-filterer"
+
 # Regenerate `src/rust/vendor.tar.xz`, the offline vendored Rust dependency
 # tree used for CRAN builds (see `Makevars.in` / `tools/config.R`). It is not
 # in git: a build without it downloads the crates, as CI does. Run this
 # after bumping any Rust dependency in `src/rust/Cargo.toml` -- especially
 # the rattler family, which TODO.md says to bump together. Filters vendored
 # crates down to the platforms rattlerthis actually ships for and to
-# `native-tls` (not `rustls`); see PLAN.md "Vendoring and CRAN size" for why.
-# Requires network access (fetches crate sources) and `cargo`; installs
-# `cargo-vendor-filterer` if missing.
-update-vendor:
+# `native-tls` (not `rustls`), then minimizes the tree to the files a build
+# reads (`tools/vendor-minimize.py`); see PLAN.md "Vendoring and CRAN size"
+# and "Vendor minimization" for why each step is safe.
+# Requires network access (fetches crate sources), `pixi`, and on macOS the
+# Xcode command line tools (to link cargo-vendor-filterer once). Every tool
+# that writes the tree or the archive runs from the pinned pixi environments
+# in tools/vendor/ (`vendor_pixi`): cargo, cargo-vendor-filterer, Python, GNU
+# tar and xz. So the same `Cargo.lock` and tools/vendor/pixi.lock give the
+# same bytes on every machine. The run records the result in
+# tools/vendor/vendor-record.txt (commit it); `just vendor-report` compares
+# a tarball against that record. `vendor-tarball` is this generation step
+# alone (the cran-path CI workflow runs it and compares the record);
+# `update-vendor` adds the verification builds, which use this machine's own
+# toolchain and R, as a user's install would.
+vendor-tarball: _vendor-filterer
   #!/usr/bin/env bash
   \builtin set -euo pipefail;
-  if ! command -v cargo-vendor-filterer >/dev/null 2>&1; then
-    \builtin echo "Installing cargo-vendor-filterer...";
-    cargo install cargo-vendor-filterer --locked;
-  fi;
   work_dir="$(\mktemp -d)";
   trap '\rm -rf "${work_dir}"' EXIT;
   \builtin echo "Vendoring (platform-filtered, no-dev, default features)...";
@@ -411,7 +433,7 @@ update-vendor:
   );
   for platform in "${platforms[@]}"; do
     \builtin echo "  ${platform}";
-    cargo vendor-filterer \
+    {{ vendor_pixi }} -e rust '{{ vendor_filterer }}' vendor-filterer \
       --manifest-path=src/rust/Cargo.toml \
       --platform="${platform}" \
       --keep-dep-kinds=no-dev \
@@ -434,10 +456,22 @@ update-vendor:
   # the check the Linux-only rebuild cannot make. The crates come from
   # `cargo tree --target`, which resolves features as a real build does
   # (`cargo metadata` unifies them across targets and dependency kinds, and
-  # so lists crates that no build compiles).
-  python3 -I -c '
-  import hashlib, json, os, re, shutil, subprocess, sys
-  out, manifest, root = sys.argv[1:4]
+  # so lists crates that no build compiles). The trees are listed first, in
+  # the rust environment, so the Python step runs no host `cargo`. Default
+  # features and all features: the two builds verified below.
+  \mkdir -p "${work_dir}/trees";
+  for platform in "${platforms[@]}"; do
+    for features in default all; do
+      feature_args=();
+      if [[ "${features}" == all ]]; then feature_args=(--all-features); fi;
+      {{ vendor_pixi }} -e rust cargo tree --offline --manifest-path src/rust/Cargo.toml \
+        --target "${platform}" --edges no-dev --prefix none --format '{p}' "${feature_args[@]}" \
+        > "${work_dir}/trees/${platform}-${features}.txt";
+    done;
+  done;
+  {{ vendor_pixi }} -e python python -I -c '
+  import hashlib, json, os, re, shutil, sys
+  out, trees, root = sys.argv[1:4]
   platforms = sorted(os.listdir(root))
   empty = hashlib.sha256(b"").hexdigest()
   def is_stub(path):
@@ -463,13 +497,9 @@ update-vendor:
       return None
   bad = []
   for platform in platforms:
-      # Default features and all features: the two builds verified below.
-      for features in ([], ["--all-features"]):
-          tree = subprocess.run(
-              ["cargo", "tree", "--offline", "--manifest-path", manifest,
-               "--target", platform, "--edges", "no-dev", "--prefix", "none",
-               "--format", "{p}", *features],
-              check=True, capture_output=True, text=True).stdout
+      for features in ("default", "all"):
+          with open(os.path.join(trees, platform + "-" + features + ".txt")) as f:
+              tree = f.read()
           for line in set(tree.splitlines()):
               found = re.match(r"(\S+) v(\S+)(?: \((\S+)\))?", line)
               # Skip the local package itself: a path source.
@@ -484,7 +514,19 @@ update-vendor:
   if bad:
       print("Needed but missing or stubbed:", *sorted(bad), sep="\n  ")
       sys.exit(1)
-  ' "${work_dir}/vendor" src/rust/Cargo.toml "${work_dir}/per-platform";
+  ' "${work_dir}/vendor" "${work_dir}/trees" "${work_dir}/per-platform";
+  # Minimize: delete what no supported build reads (dead `cfg` modules,
+  # non-source files, winapi import libraries it does not link). The
+  # features of each crate come from `cargo metadata --all-features`, the
+  # union over every build. The second run is the idempotency guard: it must
+  # find nothing left to delete.
+  \builtin echo "Minimizing the vendored tree...";
+  {{ vendor_pixi }} -e rust cargo metadata --format-version 1 --all-features --locked \
+    --manifest-path src/rust/Cargo.toml > "${work_dir}/metadata.json";
+  {{ vendor_pixi }} -e python python -I tools/vendor-minimize.py "${work_dir}/vendor" \
+    --metadata "${work_dir}/metadata.json" --report "${work_dir}/minimize-report.tsv";
+  {{ vendor_pixi }} -e python python -I tools/vendor-minimize.py "${work_dir}/vendor" \
+    --metadata "${work_dir}/metadata.json" --check > /dev/null;
   # Capture the source-replacement config cargo emits rather than keeping a
   # hand-written one: with extendr pinned to a git rev there is now a
   # `[source."git+https://github.com/extendr/extendr?rev=..."]` stanza
@@ -493,22 +535,225 @@ update-vendor:
   # Makevars recipes extract to.
   \sed "s|directory = .*|directory = \"vendor\"|" "${work_dir}/vendor-config.toml" \
     > src/rust/vendor-config.toml;
-  \builtin echo "Compressing...";
-  tar cf - -C "${work_dir}" vendor | xz -9e -T0 > src/rust/vendor.tar.xz;
-  \builtin echo "Verifying offline build against the regenerated tree...";
-  \rm -rf src/vendor src/.cargo;
-  \mkdir -p src/.cargo;
-  \cp src/rust/vendor-config.toml src/.cargo/config.toml;
-  tar xf src/rust/vendor.tar.xz -C src;
-  # Debug, not --release: LTO/codegen-units=1 make the real (release) build
-  # much slower and don't affect which crates get pulled in, which is all
-  # this is checking. `just check`/CRAN builds still go through the real
-  # --release path via Makevars separately.
-  CARGO_HOME="$(\pwd)/src/.cargo" cargo build --offline --lib \
-    --manifest-path=src/rust/Cargo.toml --target-dir "${work_dir}/target-default";
-  CARGO_HOME="$(\pwd)/src/.cargo" cargo build --offline --lib \
-    --features wheels --manifest-path=src/rust/Cargo.toml \
-    --target-dir "${work_dir}/target-wheels";
-  \rm -rf src/vendor src/.cargo;
-  \builtin echo "vendor.tar.xz regenerated: $(\du -h src/rust/vendor.tar.xz | \cut -f1)";
-  \builtin echo "Review and commit the Cargo.lock diff; vendor.tar.xz stays out of git (.gitignore).";
+  \builtin echo "Compressing (reproducible archive)...";
+  just _vendor-archive "${work_dir}" src/rust/vendor.tar.xz;
+  just _vendor-record "${work_dir}/vendor" > tools/vendor/vendor-record.txt;
+
+# Regenerate the vendored tarball (`vendor-tarball`), then build it offline on
+# this machine and report its size and checksum.
+update-vendor: vendor-tarball
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  \builtin echo "Verifying offline builds against the regenerated tarball...";
+  just verify-vendor;
+  just vendor-report;
+  \builtin echo "Review and commit the Cargo.lock diff and tools/vendor/vendor-record.txt;";
+  \builtin echo "vendor.tar.xz stays out of git (.gitignore).";
+  \builtin echo "Before a CRAN submission, also run \`just check-vendor-targets\` and an";
+  \builtin echo "\`R CMD INSTALL\` of the built package on macOS and Windows (PLAN.md).";
+
+# Write DIR/vendor as a reproducible `.tar.xz` at OUT: names sorted, times,
+# owners and modes fixed, one xz thread (multi-threaded xz splits the input
+# into blocks, which costs ratio and makes the bytes depend on the machine),
+# and a dictionary that covers the whole tree. GNU tar and xz come from the
+# pinned `archive` environment: the same tree gives the same bytes on every
+# machine. Decompressing needs about 200MB of memory.
+_vendor-archive dir out:
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  {{ vendor_pixi }} -e archive tar -C '{{ dir }}' --sort=name --mtime='@0' --owner=0 --group=0 \
+    --numeric-owner --mode='u+rwX,go+rX,go-w' --format=gnu -cf - vendor \
+    | {{ vendor_pixi }} -e archive xz -T1 --lzma2=preset=9e,dict=192MiB > '{{ out }}.tmp';
+  \mv '{{ out }}.tmp' '{{ out }}';
+
+# Print the reproducibility record of the unpacked vendor directory DIR and
+# of src/rust/vendor.tar.xz: the Cargo.lock, pixi.lock, tree and archive
+# checksums and the tool versions. The tree checksum is the sha256 of a
+# sorted list of `<sha256 of file>  <mode>  <path>` lines (mode `x` for an
+# executable file, `l` for a symlink, hashed by target): it compares two
+# trees by content, whatever produced the archive.
+_vendor-record dir:
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  {{ vendor_pixi }} -e python python -I -c '
+  import hashlib, os, sys
+  vendor, archive, cargo_lock, pixi_lock = sys.argv[1:5]
+  def sha(path):
+      h = hashlib.sha256()
+      with open(path, "rb") as f:
+          for block in iter(lambda: f.read(1 << 20), b""):
+              h.update(block)
+      return h.hexdigest()
+  lines = []
+  for root, dirs, files in os.walk(vendor):
+      dirs.sort()
+      for name in files + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
+          path = os.path.join(root, name)
+          rel = os.path.relpath(path, vendor).replace(os.sep, "/")
+          if os.path.islink(path):
+              digest, mode = hashlib.sha256(os.readlink(path).encode()).hexdigest(), "l"
+          else:
+              digest, mode = sha(path), "x" if os.access(path, os.X_OK) else "-"
+          lines.append(digest + "  " + mode + "  " + rel + "\n")
+  lines.sort(key=lambda l: l.split("  ", 2)[2].encode())
+  print("# Written by `just update-vendor`; checked by `just vendor-report`.")
+  print("# Same Cargo.lock and pixi.lock => same tree and archive checksums.")
+  print("cargo_lock_sha256", sha(cargo_lock))
+  print("pixi_lock_sha256", sha(pixi_lock))
+  print("tree_sha256", hashlib.sha256("".join(lines).encode()).hexdigest())
+  print("tree_files", len(lines))
+  print("archive_sha256", sha(archive))
+  print("archive_bytes", os.path.getsize(archive))
+  ' '{{ dir }}' src/rust/vendor.tar.xz src/rust/Cargo.lock tools/vendor/pixi.lock;
+  \builtin echo "tool cargo $({{ vendor_pixi }} -e rust cargo --version | \cut -d' ' -f2)";
+  \builtin echo "tool cargo-vendor-filterer $({{ vendor_pixi }} -e rust '{{ vendor_filterer }}' vendor-filterer --version | \cut -d' ' -f2)";
+  \builtin echo "tool python $({{ vendor_pixi }} -e python python -I -c 'import platform; print(platform.python_version())')";
+  \builtin echo "tool tar $({{ vendor_pixi }} -e archive tar --version | \head -1 | \awk '{print $NF}')";
+  \builtin echo "tool xz $({{ vendor_pixi }} -e archive xz --version | \head -1 | \awk '{print $NF}')";
+
+# Build the pinned cargo-vendor-filterer into tools/vendor/.pixi (not on
+# conda-forge) with the pinned Rust; no-op when it is already there. The
+# build does not use --clean-env: on macOS the linker is Xcode's, in
+# /usr/bin. `--locked` fixes the tool's own dependency versions.
+_vendor-filterer:
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  if [[ -x '{{ vendor_filterer }}' ]]; then \builtin exit 0; fi;
+  \builtin echo "Building cargo-vendor-filterer {{ vendor_filterer_version }} (pinned)...";
+  pixi run --manifest-path tools/vendor/pixi.toml --locked -e rust \
+    cargo install cargo-vendor-filterer --version '{{ vendor_filterer_version }}' --locked \
+    --root 'tools/vendor/.pixi/cargo-vendor-filterer-{{ vendor_filterer_version }}';
+
+# Minimize an unpacked vendor directory in place (idempotent; a second run
+# deletes nothing). METADATA is `cargo metadata --format-version 1
+# --all-features` JSON; without it, it is generated from src/rust/Cargo.toml.
+# `update-vendor` runs this step itself; this recipe is for trying the
+# minimizer on a tree by hand. Writes a TSV of what it deleted to REPORT.
+vendor-minimize vendor_dir metadata='' report='':
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  meta='{{ metadata }}';
+  if [[ -z "${meta}" ]]; then
+    meta="$(\mktemp)"; trap '\rm -f "${meta}"' EXIT;
+    {{ vendor_pixi }} -e rust cargo metadata --format-version 1 --all-features --locked \
+      --manifest-path src/rust/Cargo.toml > "${meta}";
+  fi;
+  report_args=();
+  if [[ -n '{{ report }}' ]]; then report_args=(--report '{{ report }}'); fi;
+  {{ vendor_pixi }} -e python python -I tools/vendor-minimize.py '{{ vendor_dir }}' --metadata "${meta}" "${report_args[@]}";
+  {{ vendor_pixi }} -e python python -I tools/vendor-minimize.py '{{ vendor_dir }}' --metadata "${meta}" --check > /dev/null;
+  \builtin echo "Idempotency check passed: a second run deletes nothing.";
+
+# Build the Rust library offline from `src/rust/vendor.tar.xz` on this
+# machine: debug default features, debug `--features wheels`, and the
+# `--release` profile CRAN builds. Read-only for the repo: the tarball is
+# unpacked into a temporary directory, never into `src/`. Run it on every
+# OS you can before a release (Linux, macOS, Windows): it is the check that
+# a platform's build finds every file it needs.
+verify-vendor:
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  if [[ ! -f src/rust/vendor.tar.xz ]]; then
+    \builtin echo "src/rust/vendor.tar.xz is missing: run just update-vendor" >&2; \builtin exit 1;
+  fi;
+  work_dir="$(\mktemp -d)";
+  trap '\rm -rf "${work_dir}"' EXIT;
+  \tar xf src/rust/vendor.tar.xz -C "${work_dir}";
+  \mkdir -p "${work_dir}/cargo-home";
+  \sed "s|directory = .*|directory = \"${work_dir}/vendor\"|" src/rust/vendor-config.toml \
+    > "${work_dir}/cargo-home/config.toml";
+  for flags in "" "--features wheels" "--release"; do
+    \builtin echo "== cargo build --offline --lib ${flags}";
+    CARGO_HOME="${work_dir}/cargo-home" cargo build --offline --lib ${flags} \
+      --manifest-path=src/rust/Cargo.toml --target-dir "${work_dir}/target";
+  done;
+  \builtin echo "verify-vendor: all offline builds succeeded.";
+
+# Type-check the Rust library offline from `src/rust/vendor.tar.xz` for every
+# shipped target that is not this machine (`cargo check --target T
+# --keep-going`, default and all features). Catches a vendored file that only
+# another platform needs ("couldn't find file", E0583). Crates whose build
+# script needs a C cross compiler (zstd-sys; openssl-sys for Linux) fail
+# here, which is expected; the recipe fails only on a missing-file error.
+# Needs `rustup`: without one on PATH it installs a private one (with the
+# targets' standard libraries) into TOOLCHAIN_DIR, which later runs reuse.
+check-vendor-targets toolchain_dir=(env_var_or_default("XDG_CACHE_HOME", env_var("HOME") / ".cache") / "rattlerthis-rustup"):
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  targets=(
+    x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+    x86_64-apple-darwin aarch64-apple-darwin
+    x86_64-pc-windows-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm
+  );
+  if command -v rustup >/dev/null 2>&1; then
+    rustup_bin="$(command -v rustup)";
+  else
+    export RUSTUP_HOME='{{ toolchain_dir }}/rustup' CARGO_HOME='{{ toolchain_dir }}/cargo';
+    rustup_bin="${CARGO_HOME}/bin/rustup";
+    if [[ ! -x "${rustup_bin}" ]]; then
+      \builtin echo "Installing a private rustup into {{ toolchain_dir }}...";
+      \mkdir -p '{{ toolchain_dir }}';
+      \curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o '{{ toolchain_dir }}/rustup-init.sh';
+      \sh '{{ toolchain_dir }}/rustup-init.sh' -y --no-modify-path --profile minimal --default-toolchain stable;
+    fi;
+    export PATH="${CARGO_HOME}/bin:${PATH}";
+  fi;
+  "${rustup_bin}" target add "${targets[@]}" >/dev/null;
+  host="$(rustc -vV | \sed -n 's/^host: //p')";
+  work_dir="$(\mktemp -d)";
+  trap '\rm -rf "${work_dir}"' EXIT;
+  \tar xf src/rust/vendor.tar.xz -C "${work_dir}";
+  \mkdir -p "${work_dir}/cargo-home";
+  \sed "s|directory = .*|directory = \"${work_dir}/vendor\"|" src/rust/vendor-config.toml \
+    > "${work_dir}/cargo-home/config.toml";
+  status=0;
+  for target in "${targets[@]}"; do
+    [[ "${target}" == "${host}" ]] && continue;
+    for flags in "" "--all-features"; do
+      log="${work_dir}/${target}${flags}.log";
+      CARGO_HOME="${work_dir}/cargo-home" cargo check --offline --lib --keep-going \
+        --target "${target}" ${flags} --manifest-path=src/rust/Cargo.toml \
+        --target-dir "${work_dir}/target" --message-format short > "${log}" 2>&1 || true;
+      failed="$(\grep -oE "could not compile \`[^\`]+\`|failed to run custom build command for \`[^ \`]+" "${log}" \
+        | \sed -E 's/.*`//' | \sort -u | \tr '\n' ' ')";
+      if \grep -qE "couldn't find file|couldn't read|E0583|file not found for module" "${log}"; then
+        \builtin echo "FAIL ${target} ${flags}: a vendored file is missing:";
+        \grep -E "couldn't find file|couldn't read|E0583|file not found for module" "${log}" | \head -5;
+        status=1;
+      else
+        \builtin echo "ok   ${target} ${flags:-(default)}; not checked (cross C toolchain): ${failed:-none}";
+      fi;
+    done;
+  done;
+  \builtin exit "${status}";
+
+# Size, checksum and largest crates of `src/rust/vendor.tar.xz` (read-only).
+vendor-report:
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  f=src/rust/vendor.tar.xz;
+  if [[ ! -f "${f}" ]]; then \builtin echo "${f} is missing: run just update-vendor" >&2; \builtin exit 1; fi;
+  work_dir="$(\mktemp -d)";
+  trap '\rm -rf "${work_dir}"' EXIT;
+  \tar xf "${f}" -C "${work_dir}";
+  sha="$( (command -v sha256sum >/dev/null && sha256sum "${f}" || shasum -a 256 "${f}") | \cut -d' ' -f1)";
+  lock_sha="$( (command -v sha256sum >/dev/null && sha256sum src/rust/Cargo.lock || shasum -a 256 src/rust/Cargo.lock) | \cut -d' ' -f1)";
+  \builtin echo "vendor.tar.xz: $(\wc -c < "${f}" | \tr -d ' ') bytes, sha256 ${sha}";
+  \builtin echo "Cargo.lock sha256 ${lock_sha}";
+  \builtin echo "crates: $(\ls "${work_dir}/vendor" | \wc -l | \tr -d ' '), unpacked: $(\du -sh "${work_dir}/vendor" | \cut -f1)";
+  \builtin echo "largest crates (unpacked):";
+  (\cd "${work_dir}/vendor" && \du -sk -- * | \sort -rn | \head -10 | \awk '{printf "  %7.1fMB %s\n", $1/1024, $2}');
+  # Compare with the committed record. A different archive_sha256 with the
+  # same tree_sha256 means the same files packed by other tar/xz builds.
+  record=tools/vendor/vendor-record.txt;
+  if [[ ! -f "${record}" ]]; then
+    \builtin echo "${record} is missing: run just update-vendor" >&2; \builtin exit 1;
+  fi;
+  just _vendor-record "${work_dir}/vendor" > "${work_dir}/record.txt";
+  if \diff -u "${record}" "${work_dir}/record.txt" > "${work_dir}/record.diff"; then
+    \builtin echo "Matches ${record} (tree, archive, Cargo.lock, pixi.lock and tool versions).";
+  else
+    \builtin echo "Differs from ${record}:";
+    \grep -E '^[-+][a-z]' "${work_dir}/record.diff";
+    \builtin exit 1;
+  fi;

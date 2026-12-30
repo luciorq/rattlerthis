@@ -25,7 +25,8 @@ rattler_activation_cache <- new.env(parent = emptyenv())
 #'   contents of the activation's own files (`etc/conda/activate.d`,
 #'   `etc/conda/env_vars.d`);
 #' * `base_env` after `rattler_activation_base()`, except `TMPDIR`, which
-#'   condathis sets to a new directory for every command;
+#'   condathis sets to a new directory for every command, and processx's
+#'   own `PROCESSX_*` variables (see `rattler_activation_key_names()`);
 #' * the environment directory itself (the cache key).
 #'
 #' An activation whose variables name the `TMPDIR` of its call (an
@@ -63,7 +64,7 @@ rattler_activation <- function(
   prefix <- as.character(prefix)
   start_env <- rattler_activation_base(base_env)
   call_tmp_dir <- rattler_env_value(start_env, "TMPDIR")
-  cache_base <- start_env[rattler_env_names_other_than(start_env, "TMPDIR")]
+  cache_base <- start_env[rattler_activation_key_names(start_env)]
   stamp <- NULL
   if (isTRUE(use_cache)) {
     stamp <- rattler_activation_stamp(prefix)
@@ -370,6 +371,30 @@ rattler_env_value <- function(env, name) {
     return(NA_character_)
   }
   return(unname(env[[hit[[1L]]]]))
+}
+
+#' The variables of an environment block that key a cached activation
+#'
+#' All but `TMPDIR` (new for every command) and the `PROCESSX_*`
+#' variables, which processx owns: processx 3.10 sets `PROCESSX_RM_PATH`
+#' in the R session when it loads, so the first command of a session would
+#' otherwise change the key of every later one and run the activation
+#' again. condathis also leaves processx's `PROCESSX_PS*` variables out of
+#' micromamba's activation.
+#'
+#' @param env Named character vector.
+#'
+#' @returns Logical vector over `env`: `TRUE` for a variable of the key.
+#'
+#' @keywords internal
+#' @noRd
+rattler_activation_key_names <- function(env) {
+  processx_names <- grepl(
+    "^PROCESSX_",
+    names(env),
+    ignore.case = isTRUE(is_windows())
+  )
+  return(rattler_env_names_other_than(env, "TMPDIR") & !processx_names)
 }
 
 #' The names of an environment block other than one variable

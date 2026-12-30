@@ -46,6 +46,19 @@ such as R-5, CP2 or Q22 are its difference, review and decision IDs.
   the front end, the copies, the own root (`RATTLERTHIS_ROOT_DIR`,
   `rattlerthis.root_dir`) and `channels_with_existing()` are gone; long
   calls are Rust jobs; condathis loads rattlerthis on demand.
+- **2026-11-23**: follow-up of condathis 0.2.0 (`e6f1232`, `cd17df6`),
+  found by the first macOS and Windows runs after them:
+  - the activation cache (R-19) leaves processx's own `PROCESSX_*`
+    variables out of its key (`rattler_activation_key_names()`).
+    processx 3.10 sets `PROCESSX_RM_PATH` in the R session when it loads,
+    so the first command of a session made the next one activate again.
+    condathis's cache of micromamba's activation compares the whole
+    session environment and has the same one-time miss; it is harmless
+    there (one extra activation per session).
+  - on Windows, an absolute command is spelled with `\` as condathis's
+    micromamba backend spells it (`rattler_native_command()`): the
+    `Running` line is the same for both backends, and `cmd.exe` given as
+    `C:/Windows/System32/cmd.exe` starts.
 
 ## Follow-ups outside this package
 
