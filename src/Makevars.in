@@ -56,6 +56,13 @@ VENDOR_MARKER = $(VENDOR_DIR)/.extracted-from-vendor-tarball
 # reusing its tree would build a stale or older dependency set. A vendor
 # directory without the marker was supplied by hand and is used as is.
 # Cargo skips dot-files in a vendor directory, so the marker is harmless.
+#
+# On macOS, the C code of the crates (zstd) must be compiled for the macOS
+# version that R's compiler links for. Without MACOSX_DEPLOYMENT_TARGET the
+# `cc` crate takes the version of the SDK, which can be newer (SDK 26.5, link
+# for 26.0), and the linker warns that each object "was built for newer
+# 'macOS' version", which `R CMD check` reports as a WARNING. So $(CC) is
+# asked which version it targets, unless the variable is already set.
 $(STATLIB):
 
 	if [ -f ./rust/vendor.tar.xz ] && { [ ! -d ./vendor ] || [ -f "$(VENDOR_MARKER)" ]; }; then \
@@ -74,6 +81,13 @@ $(STATLIB):
 	mkdir -p "$(TARGET_DIR)" && \
 	export CARGO_HOME="$(CARGOTMP)" && \
 	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
+	if [ "$$(uname -s)" = "Darwin" ] && [ -z "$$MACOSX_DEPLOYMENT_TARGET" ]; then \
+		macos_min=$$($(CC) -dM -E -x c /dev/null 2>/dev/null | sed -n 's/^.define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ //p'); \
+		if [ -n "$$macos_min" ]; then \
+			export MACOSX_DEPLOYMENT_TARGET="$$((macos_min / 10000)).$$((macos_min / 100 % 100))"; \
+			echo "Building for macOS $$MACOSX_DEPLOYMENT_TARGET"; \
+		fi; \
+	fi && \
 	@PANIC_EXPORTS@RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" cargo build @CRAN_FLAGS@ --lib @PROFILE@ --manifest-path=./rust/Cargo.toml --target-dir="$(TARGET_DIR)" @TARGET@ 2> "$(TARGET_DIR)/cargo-build.stderr"; \
 	build_status=$$?; \
 	cat "$(TARGET_DIR)/cargo-build.stderr" 1>&2; \

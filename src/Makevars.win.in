@@ -28,7 +28,10 @@ DOCUMENT = rust/document.exe
 # Cargo keeps the output of a build script in `build/<crate>-<hash>/output` up
 # to 1.99 and in `build/<crate>/<hash>/run/stdout` since 1.100: both are read.
 NATIVE_LIBS = $(TARGET_DIR)/native-libs.txt
-PKG_LIBS = -L$(LIBDIR) -lrattlerthis -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll $(shell cat $(NATIVE_LIBS) 2>/dev/null)
+# Set by tools/config.R to link with the LLD of Rust when the GNU ld of Rtools
+# is too old for the Rust in use; empty otherwise.
+LINK_FLAGS = @LINK_FLAGS@
+PKG_LIBS = $(LINK_FLAGS) -L$(LIBDIR) -lrattlerthis -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll $(shell cat $(NATIVE_LIBS) 2>/dev/null)
 
 all: $(SHLIB) rust_clean
 
@@ -90,7 +93,7 @@ $(STATLIB):
 	# wrappers' mtime and re-triggering full crate recompiles.
 	if [ -n "@DOCUMENT_FLAG@" ] && [ -n "$$ROXYGEN_PKG" ]; then \
 		echo "=== Regenerating R/extendr-wrappers.R ==="; \
-		$(CC) -o $(DOCUMENT) rust/document.c -L$(LIBDIR) -lrattlerthis -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll $$(cat $(NATIVE_LIBS)) -L"$(R_HOME)/bin$(R_ARCH)" -lR && \
+		$(CC) $(LINK_FLAGS) -o $(DOCUMENT) rust/document.c -L$(LIBDIR) -lrattlerthis -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll $$(cat $(NATIVE_LIBS)) -L"$(R_HOME)/bin$(R_ARCH)" -lR && \
 		./$(DOCUMENT) $(R_PACKAGE_NAME) ../R/extendr-wrappers.R; \
 		doc_status=$$?; \
 		rm -f $(DOCUMENT); \

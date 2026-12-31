@@ -76,6 +76,16 @@ duplicate records (below).
   `build/<crate>/<hash>/run/stdout`, no longer `build/<crate>-<hash>/output`,
   so `src/Makevars.win.in` found no import libraries to copy. It reads both
   now. CI had failed with it since 2026-11-12.
+- **2026-12-30, Windows x64 with Rust 1.101 or later**: R crashed at the
+  first call into Rust, because Rtools45's GNU ld (2.43.1) corrupts the
+  native thread-local storage that Rust uses since 1.101. `tools/config.R`
+  links with the LLD of rustc for that combination (PLAN.md, "Also local:
+  `@LINK_FLAGS@`"). Same commit in CI: Rust 1.91.1 passes, 1.101.0 crashes.
+  Local check on Windows 11 x64 with Rust 1.101.0 and GNU ld 2.43.1: without
+  the change R dies with 0xC0000005 in `create_env()`, with it the full
+  suite passes (3716 expectations, 0 failures, the 2 wheel skips).
+- **2026-12-30, macOS linker warnings**: `MACOSX_DEPLOYMENT_TARGET` follows
+  R's compiler (23 warnings before, none after).
 - **2026-10-22, build fixes**: per-platform vendoring merge with a stub
   guard; a vendor marker so a failed build never reuses a stale tree;
   Windows import libraries copied into `$(LIBDIR)`.
@@ -185,9 +195,13 @@ duplicate records (below).
       (0.5.0.9000 does not exist, and made rextendr warn).
 - [ ] `cargo tree --duplicates` (or `cargo-deny`) as a CI step, so
       re-vendoring does not regrow version drift.
-- [ ] First run of `.github/workflows/cran-path.yaml` (added 2026-12-30):
-      it detects a stale `vendor.tar.xz` after a `Cargo.toml` /
-      `Cargo.lock` change, and builds offline on every platform.
+- [ ] `.github/workflows/cran-path.yaml` (added 2026-12-30) green on every
+      platform. First run (52853293031): the tarball was reproduced and
+      matches `vendor-record.txt`; Linux, Windows ARM64 and Windows x64 with
+      Rust 1.91.1 passed. Windows x64 with Rust 1.101 crashed (above), and
+      macOS failed on a bug of `check-cran-path.sh` (`grep -q` in a pipe
+      with `pipefail`); both are fixed, not yet run in CI.
+- [ ] Drop `@LINK_FLAGS@` when the oldest supported Rtools has GNU ld 2.44.
 - [ ] Report upstream to `conda/rattler`, and drop `dedup_repodata()` once
       the gateway stops emitting duplicate records (still present in
       `rattler_repodata_gateway` 0.33.2). With 0.38.1 (2026-11-10), three

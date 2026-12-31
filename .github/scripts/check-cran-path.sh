@@ -39,15 +39,19 @@ if [ "${status}" -ne 0 ]; then
   tail -n 60 "${log}" || true
   exit "${status}"
 fi
+# Searched as a file, not through a pipe: `grep -q` stops at the first match,
+# and with `pipefail` the broken pipe of the command before it would count as
+# "not found".
+tr -d '\r' < "${log}" > install-log.txt
 # The recipe echoes its own text, so match whole output lines.
-grep -E '^Using (cargo|rustc) ' "${log}"
+grep -E '^Using (cargo|rustc) ' install-log.txt
 for line in 'Building for CRAN\.' '=== Using offline vendor tarball ==='; do
-  if ! tr -d '\r' < "${log}" | grep -qE "^${line}\$"; then
+  if ! grep -qE "^${line}\$" install-log.txt; then
     echo "The install log has no line '${line}': not the CRAN build." >&2
     exit 1
   fi
 done
-if ! grep -q 'cargo build -j 2 --offline' "${log}"; then
+if ! grep -q 'cargo build -j 2 --offline' install-log.txt; then
   echo "cargo did not run with '-j 2 --offline'." >&2
   exit 1
 fi

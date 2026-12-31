@@ -141,7 +141,7 @@ jobs:
           objdump="$(cygpath -m "${RTOOLS45_AARCH64_HOME}")/aarch64-w64-mingw32.static.posix/bin/llvm-objdump.exe"
           "${objdump}" -f "${dll}"
           "${objdump}" -p "${dll}" | grep 'DLL Name' | sort -u | tee imports.txt
-          "${objdump}" -f "${dll}" | grep -q 'coff-arm64'
+          "${objdump}" -f "${dll}" | grep 'coff-arm64'
           if grep -i -E 'DLL Name: (lib[^ ]*|.*mingw[^ ]*)\.dll' imports.txt; then
             echo "rattlerthis.dll imports a toolchain runtime DLL" >&2
             exit 1

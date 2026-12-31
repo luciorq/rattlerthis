@@ -149,6 +149,74 @@ is_windows <- .Platform[["OS.type"]] == "windows"
   "x86_64-pc-windows-gnu"
 }
 
+# Linker flags for the DLL (`@LINK_FLAGS@`, Windows only). Since 1.101 Rust
+# uses the native thread-local storage of Windows on `*-windows-gnu`, which
+# GNU ld before 2.44 corrupts (https://sourceware.org/bugzilla/show_bug.cgi?id=31092):
+# the package builds and loads, and R dies with an access violation at the
+# first call into Rust. Rtools45 has ld 2.43.1. For that combination only,
+# link with the LLD that ships with rustc, or stop if it is not there: a
+# failed build is better than a package that crashes R. An Rtools with a
+# newer ld needs no change here. `aarch64-pc-windows-gnullvm` already links
+# with LLD. See https://github.com/extendr/extendr/issues/1206.
+.link_flags <- ""
+if (
+  is_windows &&
+    grepl("-windows-gnu$", .windows_target) &&
+    utils::compareVersion(current_rust_version, "1.101") >= 0
+) {
+  r_bin <- shQuote(file.path(R.home("bin"), "R.exe"))
+  cc <- utils::tail(system(paste(r_bin, "CMD config CC"), intern = TRUE), 1L)
+  ld_line <- utils::head(
+    suppressWarnings(
+      system(paste(cc, "-Wl,--version"), intern = TRUE, ignore.stderr = TRUE)
+    ),
+    1L
+  )
+  ld_version <- if (length(ld_line) == 1L && grepl("^GNU ld", ld_line)) {
+    sub("^GNU ld .*[ ]([0-9]+[.][0-9]+[0-9.]*).*$", "\\1", ld_line)
+  } else {
+    ""
+  }
+
+  if (!grepl("^[0-9]+[.][0-9.]+$", ld_version)) {
+    message(
+      "The version of GNU ld is unknown: linking with the default linker. ",
+      "Rust ", current_rust_version, " needs GNU ld 2.44 or later."
+    )
+  } else if (utils::compareVersion(ld_version, "2.44") < 0) {
+    # LLD is under the platform rustc runs on, not the one it builds for.
+    rustc_info <- system("rustc -vV", intern = TRUE)
+    rust_host <- trimws(
+      sub("^host:", "", grep("^host:", rustc_info, value = TRUE))
+    )
+    rust_sysroot <- trimws(system("rustc --print sysroot", intern = TRUE))
+    lld_dir <- file.path(
+      gsub("\\", "/", rust_sysroot, fixed = TRUE),
+      "lib/rustlib",
+      rust_host,
+      "bin/gcc-ld"
+    )
+    if (!file.exists(file.path(lld_dir, "ld.lld.exe"))) {
+      stop(
+        "Rust ", current_rust_version, " needs GNU ld 2.44 or later on ",
+        "Windows, but Rtools has ", ld_version, ", and the linker that comes ",
+        "with Rust was not found in:\n  ", lld_dir, "\n",
+        "Install Rust with rustup (https://rustup.rs), which includes it, ",
+        "or use Rust 1.100.",
+        call. = FALSE
+      )
+    }
+    message(
+      "GNU ld ", ld_version, " is older than 2.44: linking with the LLD of ",
+      "Rust ", current_rust_version, "."
+    )
+    # Quoted for the shell, with `$` and `#` escaped for make.
+    lld_dir <- gsub("$", "$$", lld_dir, fixed = TRUE)
+    lld_dir <- gsub("#", "\\#", lld_dir, fixed = TRUE)
+    .link_flags <- sprintf("-fuse-ld=lld \"-B%s\"", lld_dir)
+  }
+}
+
 # if windows we replace in the Makevars.win.in
 mv_fp <- ifelse(
   is_windows,
@@ -180,7 +248,8 @@ new_txt <- gsub("@CRAN_FLAGS@", .cran_flags, mv_txt) |>
   gsub("@CLEAN_TARGET@", .clean_targets, x = _) |>
   gsub("@LIBDIR@", .libdir, x = _) |>
   gsub("@TARGET@", .target, x = _) |>
-  gsub("@PANIC_EXPORTS@", .panic_exports, x = _)
+  gsub("@PANIC_EXPORTS@", .panic_exports, x = _) |>
+  gsub("@LINK_FLAGS@", .link_flags, x = _, fixed = TRUE)
 
 message("Writing `", mv_ofp, "`.")
 con <- file(mv_ofp, open = "wb")

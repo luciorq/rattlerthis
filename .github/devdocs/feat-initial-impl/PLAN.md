@@ -299,6 +299,29 @@ source path with a space (`C:\Users\First Last\...`) copied nothing and the
 link failed with `cannot find -lwindows.0.48.5` (reproduced on Windows x64
 and in the aarch64-pc-windows-gnullvm cross build).
 
+Also local: `@LINK_FLAGS@` in `Makevars.win.in`, filled by `tools/config.R`
+(2026-12-30). Since 1.101 Rust uses native thread-local storage on
+`*-windows-gnu` (rust-lang/rust#159021), which GNU ld before 2.44 corrupts
+(binutils bug 31092): the package builds and loads, and R dies with an
+access violation at the first call into Rust. Rtools45 (6768) has ld 2.43.1.
+- For Rust >= 1.101 with GNU ld < 2.44 only, the DLL is linked with the LLD
+  that ships with rustc (`-fuse-ld=lld -B<sysroot>/lib/rustlib/<host>/bin/gcc-ld`).
+  Every other combination links as before, so the switch ends by itself once
+  Rtools has a newer ld.
+- If that LLD is missing (Rust not from rustup), the build stops with a
+  message: a failed build is better than a package that crashes R.
+- Rejected: pinning Rust 1.100 in CI only (users who build from source, and
+  R-universe, would still get the crash), and LLD for every build (not
+  Rust's default on this target, rust-lang/rust#165557).
+- Same approach as savvy 0.11.1 and proposed for extendr
+  (extendr/extendr#1206): when re-syncing with rextendr's template, prefer
+  its version if it has one.
+
+And in `Makevars.in`, `MACOSX_DEPLOYMENT_TARGET` (2026-12-30): unless set, it
+is the version that `$(CC)` targets. Without it the `cc` crate compiled
+zstd for the version of the SDK, and the linker warned for 23 objects
+("was built for newer 'macOS' version"), a WARNING of `R CMD check`.
+
 Note the git dependency does **not** compromise the offline/CRAN story:
 `cargo vendor-filterer` vendors git sources like any other, and emits a
 matching `[source."git+https://github.com/extendr/extendr?rev=..."]`
