@@ -206,9 +206,9 @@ duplicate records (below).
       macOS failed on a bug of `check-cran-path.sh` (`grep -q` in a pipe
       with `pipefail`); both are fixed.
       Second run (52988250451, 2026-12-31): every platform passed.
-- [ ] The MSVC-host job of `cran-path.yaml` (added 2026-12-31) green in CI:
-      the change was checked with the gnullvm host only, because the Windows
-      test machine has no Visual Studio.
+- [x] The MSVC-host job of `cran-path.yaml` (added 2026-12-31) green in CI:
+      passed on its first run (53132961507, 2027-01-01; Rust 1.101.0, linked
+      with LLD; 3722 expectations, 0 failures, the 2 wheel skips).
 - [ ] Drop `@LINK_FLAGS@` when the oldest supported Rtools has GNU ld 2.44.
 - [ ] Report upstream to `conda/rattler`, and drop `dedup_repodata()` once
       the gateway stops emitting duplicate records (still present in
