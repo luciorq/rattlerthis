@@ -14,11 +14,8 @@
 #   test downloads micromamba itself.
 # + Rust: the runner images ship rustup. Windows uses the
 #   x86_64-pc-windows-gnu host toolchain, as the Windows x64 machine where
-#   the package is developed: the C code of `zstd-sys` (the only crate of
-#   the Windows build with C code) is then built with Rtools's `gcc`. With
-#   the MSVC host, cc-rs would cross-compile it with
-#   `x86_64-w64-mingw32-gcc`, which Rtools45 does not ship.
-#   `tools/config.R` picks the target from R itself.
+#   the package is developed. cran-path.yaml also builds with the MSVC host,
+#   the default of rustup. `tools/config.R` picks the target from R itself.
 ---
 on:
   push:

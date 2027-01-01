@@ -976,7 +976,7 @@ docs.r-universe.dev, and the pull requests Jeroen Ooms opened in 2026.
   `CARGO_BUILD_TARGET=aarch64-pc-windows-gnullvm`, the target that
   `tools/config.R` picks there. On Windows x64 it installs no Rust target,
   so the build uses the runner's Rust as it is (see "CI" for the
-  `zstd-sys` risk with the MSVC host). For WebAssembly, `rwasm` puts a
+  MSVC host). For WebAssembly, `rwasm` puts a
   `cargo` shim first on `PATH` (r-wasm/rwasm #60, #63) that cross-compiles
   every `cargo build` to `wasm32-unknown-emscripten`, with `-fPIC` for
   embedded C code.
@@ -1077,7 +1077,8 @@ package installs without its Rust library instead of failing to build:
   the pinned tools and fails if it differs from
   `tools/vendor/vendor-record.txt`; the others check the package built with
   it, NOT_CRAN unset, and run the full suite on Linux, macOS, Windows x64
-  (stable Rust and 1.91.1, CRAN's oldest) and Windows ARM64. It also
+  (stable Rust, 1.91.1, CRAN's oldest, and stable with the MSVC host) and
+  Windows ARM64. It also
   replaces the Windows machine when that has no Rtools.
 - `.github/workflows/R-CMD-check.yaml`: ubuntu, macos and windows x64,
   R release. `.github/workflows/win-arm64.yaml`: native ARM64 R on
@@ -1091,12 +1092,18 @@ package installs without its Rust library instead of failing to build:
 - `R CMD check` runs with `--no-tests`; `.github/scripts/run-tests.R` then
   runs the suite once, with `NOT_CRAN=true`, against the installed package,
   and fails unless there is no failure, no error and exactly 2 skips.
-- Windows x64 builds with the `x86_64-pc-windows-gnu` host toolchain: with
-  the MSVC host, cc-rs would cross-compile the C code of `zstd-sys` (the
-  only crate of the Windows build with C code; `ring` is only a stale `Cargo.lock`
-  entry and is built for no target) with `x86_64-w64-mingw32-gcc`, which
-  Rtools45 does not ship (expected, not observed). On ARM64 the
-  MSVC host works, because rtools45-aarch64 ships
+- Windows x64 builds with the `x86_64-pc-windows-gnu` host toolchain, and
+  once in `cran-path.yaml` with the MSVC host, the default of rustup. With
+  a host other than the target, rustc (for the `cdylib` of `pep440_rs`) and
+  cc-rs (for `zstd-sys`, the only crate of the Windows build with C code;
+  `ring` is only a stale `Cargo.lock` entry and is built for no target) look
+  for `x86_64-w64-mingw32-gcc`, which Rtools45 does not ship. Since
+  2026-12-31 `Makevars.win.in` names R's compiler for both in that case
+  (`CC_x86_64_pc_windows_gnu`, `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER`;
+  values that the user sets are kept), and changes nothing for the GNU host.
+  Checked on Windows 11 x64 with the `x86_64-pc-windows-gnullvm` host of
+  Rust 1.101.0: before, "linker `x86_64-w64-mingw32-gcc` not found"; after,
+  it builds. On ARM64 the MSVC host works, because rtools45-aarch64 ships
   `aarch64-w64-mingw32-clang`.
 - Windows on ARM64 R packages: CRAN has no ARM64 binaries; the workflow
   adds `cran.r-universe.dev`, which has aarch64 binaries for R 4.6 (type

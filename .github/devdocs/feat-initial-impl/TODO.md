@@ -84,6 +84,10 @@ duplicate records (below).
   Local check on Windows 11 x64 with Rust 1.101.0 and GNU ld 2.43.1: without
   the change R dies with 0xC0000005 in `create_env()`, with it the full
   suite passes (3716 expectations, 0 failures, the 2 wheel skips).
+- **2026-12-31, Windows x64 with the MSVC host of Rust** (the default of
+  rustup): the build stopped with "linker `x86_64-w64-mingw32-gcc` not
+  found". `Makevars.win.in` names R's compiler when the Rust host is not
+  the target (PLAN.md, "CI").
 - **2026-12-30, macOS linker warnings**: `MACOSX_DEPLOYMENT_TARGET` follows
   R's compiler (23 warnings before, none after).
 - **2026-10-22, build fixes**: per-platform vendoring merge with a stub
@@ -195,12 +199,16 @@ duplicate records (below).
       (0.5.0.9000 does not exist, and made rextendr warn).
 - [ ] `cargo tree --duplicates` (or `cargo-deny`) as a CI step, so
       re-vendoring does not regrow version drift.
-- [ ] `.github/workflows/cran-path.yaml` (added 2026-12-30) green on every
+- [x] `.github/workflows/cran-path.yaml` (added 2026-12-30) green on every
       platform. First run (52853293031): the tarball was reproduced and
       matches `vendor-record.txt`; Linux, Windows ARM64 and Windows x64 with
       Rust 1.91.1 passed. Windows x64 with Rust 1.101 crashed (above), and
       macOS failed on a bug of `check-cran-path.sh` (`grep -q` in a pipe
-      with `pipefail`); both are fixed, not yet run in CI.
+      with `pipefail`); both are fixed.
+      Second run (52988250451, 2026-12-31): every platform passed.
+- [ ] The MSVC-host job of `cran-path.yaml` (added 2026-12-31) green in CI:
+      the change was checked with the gnullvm host only, because the Windows
+      test machine has no Visual Studio.
 - [ ] Drop `@LINK_FLAGS@` when the oldest supported Rtools has GNU ld 2.44.
 - [ ] Report upstream to `conda/rattler`, and drop `dedup_repodata()` once
       the gateway stops emitting duplicate records (still present in

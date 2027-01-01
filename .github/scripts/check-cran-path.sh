@@ -45,6 +45,8 @@ fi
 tr -d '\r' < "${log}" > install-log.txt
 # The recipe echoes its own text, so match whole output lines.
 grep -E '^Using (cargo|rustc) ' install-log.txt
+# Windows x64 only: which linker tools/config.R chose (`@LINK_FLAGS@`).
+grep -E '^(GNU ld|The version of GNU ld) ' install-log.txt || true
 for line in 'Building for CRAN\.' '=== Using offline vendor tarball ==='; do
   if ! grep -qE "^${line}\$" install-log.txt; then
     echo "The install log has no line '${line}': not the CRAN build." >&2

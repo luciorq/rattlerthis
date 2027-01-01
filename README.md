@@ -21,12 +21,12 @@ Building from source needs a Rust toolchain, `rustc` >= 1.88.0 and `cargo`
 
 - Linux: `pkg-config` and the OpenSSL development headers (`libssl-dev` or
   `openssl-devel`);
-- Windows x64: Rtools45 and the GNU host toolchain of Rust
-  (`rustup default stable-x86_64-pc-windows-gnu`). With the MSVC host, the
-  C code of the `zstd-sys` crate would need an `x86_64-w64-mingw32-gcc`
-  that Rtools45 does not have. Install Rust with rustup: from Rust 1.101
-  the build needs the linker that rustup includes, because the one of
-  Rtools45 is too old;
+- Windows x64: Rtools45 and Rust installed with rustup (from Rust 1.101 the
+  build needs the linker that rustup includes, because the one of Rtools45
+  is too old). Use the GNU toolchain
+  (`rustup default stable-x86_64-pc-windows-gnu`), or keep the default MSVC
+  toolchain, which needs the Visual Studio C++ build tools, and add the
+  target (`rustup target add x86_64-pc-windows-gnu`);
 - Windows on ARM64 (native ARM64 R): Rtools45 for aarch64 and the
   target `aarch64-pc-windows-gnullvm`
   (`rustup target add aarch64-pc-windows-gnullvm`);

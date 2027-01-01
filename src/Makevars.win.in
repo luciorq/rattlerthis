@@ -68,7 +68,15 @@ $(STATLIB):
 
 	# Build the project using Cargo with additional flags. The target
 	# directory must exist before cargo's stderr is redirected into it.
+	#
+	# With a Rust host other than the target (MSVC, the default of rustup),
+	# rustc and cc-rs look for x86_64-w64-mingw32-gcc, which Rtools45 does not
+	# have: name R's compiler for both. Other targets ignore these variables.
 	mkdir -p "$(TARGET_DIR)" && \
+	if ! rustc -vV | grep -q '^host: $(TARGET)$$'; then \
+		export CC_x86_64_pc_windows_gnu="$${CC_x86_64_pc_windows_gnu:-$(CC)}"; \
+		export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$${CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER:-$(firstword $(CC))}"; \
+	fi && \
 	export CARGO_HOME="$(CARGOTMP)" && \
 	export LIBRARY_PATH="$(LIBRARY_PATH);$(CARGOTMP)/libgcc_mock" && \
 	RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" cargo build @CRAN_FLAGS@ --target=$(TARGET) --lib @PROFILE@ --manifest-path=rust/Cargo.toml --target-dir="$(TARGET_DIR)" 2> "$(TARGET_DIR)/cargo-build.stderr"; \
